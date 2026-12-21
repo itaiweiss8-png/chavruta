@@ -52,8 +52,9 @@ select.d{width:176px;min-height:42px;text-align:center;font-weight:600;cursor:po
 #menu{position:fixed;z-index:20;display:grid;min-width:120px;padding:4px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #0003}#menu button{border:0;border-radius:8px;text-align:start;padding:8px 14px}#menu button:hover{background:var(--bg)}#mdel{color:#b3261e}
 #boards{font-weight:600;max-width:190px}.row{display:flex;gap:4px}.row input{flex:1;min-width:0}.row button{padding:6px 10px}
 header select,header option{color:#233a5e;background:#fff}
+.times{display:flex;justify-content:space-between;gap:8px}.times .time{flex-direction:column;gap:2px;font-size:13px}.times .time span{gap:0;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden}dialog .times button{width:30px;height:36px;min-height:36px;border:0;border-radius:0;padding:0;font-size:18px}.times .time input{width:56px;border:0;border-radius:0;padding:0;font-size:15px}
 </style></head><body>
-<header><h1>לוח חברותות <small style="font:12px Assistant,sans-serif">גרסה 12</small></h1><select id="boards" aria-label="בחירת ישיבה"></select><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
+<header><h1>לוח חברותות <small style="font:12px Assistant,sans-serif">גרסה 13</small></h1><select id="boards" aria-label="בחירת ישיבה"></select><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
 <div id="demo" hidden style="padding:6px 12px;background:#ffe9a8">מצב הדגמה: המודעות נשמרות רק במכשיר הזה. לשיתוף בין משתמשים צריך לחבר את Firebase (ראה README).</div>
 <div id="filters"></div>
 <nav id="dayNav" aria-label="בחירת יום"></nav>
@@ -157,7 +158,7 @@ function edit(ad,d=day,s=28){
     el.innerHTML=`<div class="multi">נושא: ${Object.keys(TOPICS).slice(0,4).map(t=>`<label><input type="checkbox" value="${t}" ${r.topics?.includes(t)?'checked':''}>${t}</label> `).join('')}</div>
     <textarea rows="2" maxlength="500" placeholder="לדוגמה: לומד גמרא מתחיל, מחפש אברך ללמוד איתו">${esc(r.info)}</textarea>
     <label class="time">יום <select class="d">${opts(DAYS.map((n,k)=>[k,n]),r.d)}</select></label>
-    ${stepper('s','משעה',r.s)}${stepper('e','עד שעה',r.e)}<button type="button" class="del">הסרת החלון</button>`;
+    <div class="times">${stepper('s','משעה',r.s)}${stepper('e','עד שעה',r.e)}</div><button type="button" class="del">הסרת החלון</button>`;
     const q=c=>el.querySelector(c);
     const set=(inp,m)=>{const old=parse(inp.dataset.ok);inp.value=inp.dataset.ok=hm(m);
       if(inp===q('.s')){const end=q('.e');end.value=end.dataset.ok=hm(Math.min(parse(end.dataset.ok)+m-old,1380))}}; // אורך החלון נשמר
