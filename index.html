@@ -26,12 +26,12 @@ a.call{display:inline-block;margin-inline-end:12px;font-weight:600;color:var(--i
 :root{--bg:#eef1f8;--line:#dde2ee;--gold:#f2b63c}
 header{background:var(--ink);color:#fff;padding:14px 16px;border-radius:0 0 22px 22px}header h1{font-size:26px}
 button{border-radius:999px;transition:filter .15s,transform .1s}button:hover{filter:brightness(.96)}button:active{transform:scale(.96)}
-:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}input:focus,select:focus,textarea:focus{outline:0;border-color:var(--ink);box-shadow:0 0 0 3px #233a5e22}
 #add{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:600}
 #filters{justify-content:center;padding:12px}
 #filters label,.multi label{display:inline-block;border:2px solid var(--c,var(--ink));border-radius:999px;padding:5px 14px;margin:2px;cursor:pointer;background:#fff;font-weight:600}
 #filters label:has(:checked),.multi label:has(:checked){background:var(--c,var(--ink));color:#fff}
-#filters input,.multi input{position:absolute;opacity:0;width:1px}label:has(:focus-visible){outline:3px solid var(--gold)}
+#filters input,.multi input{position:absolute;opacity:0;width:1px}.multi label:has(:focus-visible),#filters label:has(:focus-visible){box-shadow:0 0 0 3px #233a5e44}
 #board{border-radius:16px;box-shadow:0 8px 30px #233a5e1a}
 .day h2{position:sticky;top:0;z-index:4;background:#fff}.day.today h2{background:#fdf0d0;border-radius:8px}
 .grid:hover{background-color:#fbfcff}.ad{border-radius:10px;box-shadow:0 3px 8px #0002;border:2px solid #fff;padding:4px 7px}
@@ -48,7 +48,7 @@ dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:90dvh;border-radius:
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .grid::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--line)}
 </style></head><body>
-<header><h1>לוח חברותות <small style="font:12px Assistant,sans-serif">גרסה 4</small></h1><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
+<header><h1>לוח חברותות <small style="font:12px Assistant,sans-serif">גרסה 5</small></h1><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
 <div id="demo" hidden style="padding:6px 12px;background:#ffe9a8">מצב הדגמה: המודעות נשמרות רק במכשיר הזה. לשיתוף בין משתמשים צריך לחבר את Firebase (ראה README).</div>
 <div id="filters"></div>
 <nav id="dayNav" aria-label="בחירת יום"></nav>
@@ -109,7 +109,7 @@ function draw(){
 
 function profile(){
   open(`<form><h2>ברוך הבא</h2><label>שם מלא <input name="n" required maxlength="40" value="${esc(me?.name)}"></label>
-  <label>טלפון <input name="p" type="tel" required pattern="0[0-9\\-]{8,11}" value="${esc(me?.phone)}"></label>
+  <label>טלפון <input name="p" type="tel" required inputmode="tel" maxlength="11" pattern="0(5\\d|7\\d|[23489])-?\\d{7}" title="מספר ישראלי תקין, למשל 0501234567" value="${esc(me?.phone)}"></label>
   <small>השם והטלפון יוצגו לכל מי שנכנס לאפליקציה, לצד המודעות שלך.</small><button class="primary">שמירה</button></form>`);
   const f=dlg.querySelector('form');
   f.onsubmit=async e=>{e.preventDefault();me={name:f.n.value.trim(),phone:f.p.value.trim()};save('me',me);dlg.close();
@@ -123,20 +123,20 @@ dlg.onclick=e=>{if(downOutside&&outside(e)&&dlg.querySelector('form[method=dialo
 
 function edit(ad,d=day,s=28){
   const opts=(list,sel)=>list.map(([v,t])=>`<option value="${v}" ${v==sel?'selected':''}>${t}</option>`).join('');
-  const stepper=(cls,label,i)=>`<div class="time">${label}<span dir="ltr"><button type="button" data-step="-15" aria-label="רבע שעה פחות">−</button><input class="${cls}" value="${time(i)}" inputmode="numeric" maxlength="5" aria-label="${label}"><button type="button" data-step="15" aria-label="רבע שעה יותר">+</button></span></div>`;
+  const stepper=(cls,label,i)=>`<div class="time">${label}<span dir="ltr"><button type="button" data-step="-15" aria-label="רבע שעה פחות">−</button><input class="${cls}" value="${time(i)}" inputmode="numeric" aria-label="${label}"><button type="button" data-step="15" aria-label="רבע שעה יותר">+</button></span></div>`;
   open(`<form><h2>מחפש חברותא</h2><div>${esc(me.name)}</div><div id="wins"></div>
   <button type="button" id="more">הוסף חלון זמן</button>
   <button class="primary">${ad?'שמירת שינויים':'פרסום מודעה'}</button><button type="button" id="x">ביטול</button></form>`);
   const f=dlg.querySelector('form'),box=$('#wins');
-  const row=r=>{const el=document.createElement('fieldset');
+  let n=0;const row=r=>{const uidN=++n;const el=document.createElement('fieldset');
     el.innerHTML=`<div class="multi">נושא: ${Object.keys(TOPICS).slice(0,4).map(t=>`<label><input type="checkbox" value="${t}" ${r.topics?.includes(t)?'checked':''}>${t}</label> `).join('')}</div>
     <textarea rows="2" maxlength="500" placeholder="לדוגמה: לומד גמרא מתחיל, מחפש אברך ללמוד איתו">${esc(r.info)}</textarea>
-    <label>יום <select class="d">${opts(DAYS.map((n,i)=>[i,n]),r.d)}</select></label>
+    <div class="multi">יום: ${DAYS.map((n,k)=>`<label><input type="radio" class="d" name="day${uidN}" value="${k}" ${k===r.d?'checked':''}>${n}</label>`).join('')}</div>
     ${stepper('s','משעה',r.s)}${stepper('e','עד שעה',r.e)}<button type="button" class="del">הסרת החלון</button>`;
     const q=c=>el.querySelector(c);
-    const set=(inp,m)=>{inp.value=inp.dataset.ok=hm(m);const a=parse(q('.s').value),b=parse(q('.e').value);
-      if(inp===q('.s')&&b<=a){q('.e').value=q('.e').dataset.ok=hm(Math.min(a+60,1380))}};
-    el.querySelectorAll('.time input').forEach(inp=>{inp.dataset.ok=inp.value;inp.onfocus=()=>inp.select();
+    const set=(inp,m)=>{const old=parse(inp.dataset.ok);inp.value=inp.dataset.ok=hm(m);
+      if(inp===q('.s')){const end=q('.e');end.value=end.dataset.ok=hm(Math.min(parse(end.dataset.ok)+m-old,1380))}}; // אורך החלון נשמר
+    el.querySelectorAll('.time input').forEach(inp=>{inp.dataset.ok=inp.value;inp.onfocus=inp.onclick=()=>inp.select();inp.onmouseup=e=>e.preventDefault();
       inp.onchange=()=>set(inp,parse(inp.value)??parse(inp.dataset.ok))});
     el.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{const inp=b.parentNode.querySelector('input'),step=+b.dataset.step;
       const m=parse(inp.value)??parse(inp.dataset.ok),n=step>0?Math.floor(m/15)*15+15:Math.ceil(m/15)*15-15;set(inp,Math.max(360,Math.min(1380,n)))});
@@ -147,9 +147,9 @@ function edit(ad,d=day,s=28){
   f.onsubmit=async e=>{e.preventDefault();const ranges=[];
     for(const el of box.children){const q=c=>el.querySelector(c),a=parse(q('.s').value),b=parse(q('.e').value);
       if(a===null||b===null||b<=a)return alert('בדוק את השעות: בין 06:00 ל-23:00, והסיום אחרי ההתחלה');
-      const topics=[...el.querySelectorAll('.multi :checked')].map(c=>c.value),topic=topics.length>1?'מספר נושאים':topics[0];
+      const topics=[...el.querySelectorAll('.multi [type=checkbox]:checked')].map(c=>c.value),topic=topics.length>1?'מספר נושאים':topics[0];
       if(!topics.length)return alert('סמן לפחות נושא אחד');
-      ranges.push({d:+q('.d').value,s:(a-360)/30,e:(b-360)/30,topic,topics,info:q('textarea').value.trim()})}
+      ranges.push({d:+q('.d:checked').value,s:(a-360)/30,e:(b-360)/30,topic,topics,info:q('textarea').value.trim()})}
     const {topic,topics,info}=ranges[0];
     dlg.close();await put({...(ad?{id:ad.id}:{}),uid,...me,topic,topics,info,ranges}).catch(fail)};
 }
@@ -160,13 +160,21 @@ function show(a,i){
   const list=a.ranges.map(r=>{const w=win(a,r);return `<div><b>${esc(w.topic==='מספר נושאים'?w.topics.join(', '):w.topic)}</b><br>יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}<div style="white-space:pre-wrap">${esc(w.info)}</div></div>`}).join('');
   open(`<form method="dialog"><h2>${esc(a.name)}</h2>${list}
   <div>טלפון: ${esc(a.phone)}</div><div><a class="call" href="tel:${tel}">התקשר</a><a class="call" target="_blank" href="https://wa.me/972${tel.slice(1)}">שלח וואטסאפ</a></div>
-  ${a.uid===uid?'<button type="button" id="ed">עריכה</button><button type="button" id="del">מחיקת החלון של יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}</button>':''}<button>סגירה</button></form>`);
+  ${a.uid===uid?`<button type="button" id="ed">עריכה</button><button type="button" id="del">מחיקת החלון של יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}</button>`:''}<button>סגירה</button></form>`);
   if(a.uid===uid){$('#ed').onclick=()=>edit(a);
-    $('#del').onclick=()=>{if(!confirm('למחוק רק את החלון הזה?'))return;dlg.close();
-      const ranges=a.ranges.filter((w,k)=>k!==i).map(w=>({...w,...win(a,w)}));
-      if(!ranges.length)return remove(a.id).catch(fail);
-      const {topic,topics,info}=ranges[0];put({...a,topic,topics,info,ranges}).catch(fail)}}
+    $('#del').onclick=()=>delWindow(a,i)}
 }
+function delWindow(a,i){
+  if(!confirm('למחוק את החלון הזה?'))return;dlg.close();
+  const ranges=a.ranges.filter((w,k)=>k!==i).map(w=>({...w,...win(a,w)}));
+  if(!ranges.length)return remove(a.id).catch(fail);
+  const {topic,topics,info}=ranges[0];put({...a,topic,topics,info,ranges}).catch(fail);
+}
+// קליק ימני (או לחיצה ארוכה באנדרואיד) על מודעה שלי
+$('#board').oncontextmenu=e=>{const el=e.target.closest('.ad.mine');if(!el)return;e.preventDefault();drag=null;
+  const a=ads.find(a=>a.id===el.dataset.id),i=+el.dataset.i,r=a.ranges[i];
+  open(`<form method="dialog"><b>יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}</b><button type="button" id="del">מחיקה</button><button type="button" id="ed">עריכה</button><button>ביטול</button></form>`);
+  $('#del').onclick=()=>delWindow(a,i);$('#ed').onclick=()=>edit(a)};
 
 // גרירת מודעה שלי: למעלה/למטה ברבעי שעה, לצדדים בין ימים
 let drag=null,dragged=false;
