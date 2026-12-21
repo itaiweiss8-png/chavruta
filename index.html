@@ -1,0 +1,134 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>לוח חברותות</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#233a5e">
+<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@700&family=Assistant:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#233a5e;--bg:#f3f5f8;--card:#fff;--line:#d5dbe5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px Assistant,Arial,sans-serif}
+h1,h2{font-family:'Frank Ruhl Libre',serif;margin:0}
+header,#filters,#dayNav{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px}header h1{margin-inline-end:auto}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--card)}
+button{cursor:pointer}.primary{background:var(--ink);color:#fff}
+#filters label{border-bottom:4px solid var(--c);cursor:pointer}
+#board{display:flex;background:var(--card);margin:0 8px 20px;border:1px solid var(--line)}
+.hours{width:46px;font-size:12px;padding-top:32px}.hours div{height:28px;text-align:center}
+.day{flex:1;border-inline-start:1px solid var(--line);min-width:0}.day h2{height:32px;font-size:17px;text-align:center}
+.grid{position:relative;height:952px;cursor:pointer;background:repeating-linear-gradient(transparent 0 27px,#e8ecf2 27px 28px,transparent 28px 55px,var(--line) 55px 56px)}
+.ad{position:absolute;overflow:hidden;border:1px solid #fff;border-radius:4px;background:var(--c);color:#fff;padding:2px 4px;font-size:12px;line-height:1.25;text-align:start}
+#dayNav{display:none;justify-content:space-between}
+@media(max-width:700px){#dayNav{display:flex}.day{display:none}.day.on{display:block}}
+dialog{width:min(94vw,420px);border:0;border-radius:10px;padding:18px;color:var(--ink)}dialog::backdrop{background:#0007}
+dialog form{display:grid;gap:10px}.range{display:flex;gap:4px}.range select{padding:6px 2px;flex:1}
+a.call{display:inline-block;margin-inline-end:12px;font-weight:600;color:var(--ink)}
+</style></head><body>
+<header><h1>לוח חברותות</h1><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
+<div id="demo" hidden style="padding:6px 12px;background:#ffe9a8">מצב הדגמה: המודעות נשמרות רק במכשיר הזה. לשיתוף בין משתמשים צריך לחבר את Firebase (ראה README).</div>
+<div id="filters"></div>
+<div id="dayNav"><button id="prev">יום קודם</button><h2 id="dayName"></h2><button id="next">יום הבא</button></div>
+<main id="board"></main>
+<dialog id="dlg"></dialog>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="config.js"></script>
+<script>
+const DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+const TOPICS={'גמרא':'#1f5f99','אמונה':'#7a3e8e','חסידות':'#a4471f','אחר':'#4d6b57','מספר נושאים':'#5a6275'};
+const $=s=>document.querySelector(s), dlg=$('#dlg');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const time=i=>String(6+(i>>1)).padStart(2,'0')+':'+(i%2?'30':'00');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let me=load('me',null), ads=[], uid='local', db=null, day=new Date().getDay();
+const off=new Set();
+
+async function start(){
+  if(window.FIREBASE_CONFIG?.apiKey){
+    try{
+      firebase.initializeApp(FIREBASE_CONFIG);
+      uid=(await firebase.auth().signInAnonymously()).user.uid;
+      db=firebase.firestore().collection('ads');
+      db.onSnapshot(s=>{ads=s.docs.map(d=>({...d.data(),id:d.id}));draw()},fail);
+    }catch(e){fail(e)}
+  }else{$('#demo').hidden=false;ads=load('ads',[])}
+  draw(); if(!me)profile();
+}
+function fail(e){alert('אין חיבור לשרת. בדוק את האינטרנט ואת הגדרות Firebase.\n'+e.message)}
+async function put(ad){
+  const {id,...data}=ad;
+  if(db){await (id?db.doc(id):db.doc()).set(data)}
+  else{ads=id?ads.map(a=>a.id===id?ad:a):[...ads,{...ad,id:String(Date.now())}];save('ads',ads);draw()}
+}
+async function remove(id){
+  if(db)await db.doc(id).delete();else{ads=ads.filter(a=>a.id!==id);save('ads',ads);draw()}
+}
+function open(html){dlg.innerHTML=html;if(!dlg.open)dlg.showModal()}
+
+function draw(){
+  let h='<div class="hours">';for(let i=0;i<34;i++)h+=`<div>${i%2?'':time(i)}</div>`;h+='</div>';
+  DAYS.forEach((name,d)=>{
+    const items=ads.flatMap(a=>(a.topics.some(t=>!off.has(t))?a.ranges:[]).filter(r=>r.d===d).map(r=>({a,...r}))).sort((x,y)=>x.s-y.s);
+    // חלוקת מודעות חופפות לעמודות
+    let group=[],ends=[],end=0;const flush=()=>{group.forEach(x=>x.n=ends.length);group=[];ends=[]};
+    items.forEach(x=>{if(x.s>=end)flush();let l=ends.findIndex(e=>e<=x.s);if(l<0)l=ends.length;ends[l]=x.e;x.l=l;group.push(x);end=Math.max(end,x.e)});flush();
+    h+=`<section class="day ${d===day?'on':''}"><h2>${name}</h2><div class="grid" data-d="${d}">`+items.map(x=>
+      `<button class="ad" data-id="${esc(x.a.id)}" style="--c:${TOPICS[x.a.topic]};top:${x.s*28}px;height:${(x.e-x.s)*28}px;right:${x.l*88/x.n}%;width:${88/x.n}%"><b>${esc(x.a.topic)}</b><br>${esc(x.a.name)}</button>`).join('')+'</div></section>';
+  });
+  $('#board').innerHTML=h;$('#dayName').textContent='יום '+DAYS[day];
+}
+
+function profile(){
+  open(`<form><h2>ברוך הבא</h2><label>שם מלא <input name="n" required maxlength="40" value="${esc(me?.name)}"></label>
+  <label>טלפון <input name="p" type="tel" required pattern="0[0-9\\-]{8,11}" value="${esc(me?.phone)}"></label>
+  <small>השם והטלפון יוצגו לכל מי שנכנס לאפליקציה, לצד המודעות שלך.</small><button class="primary">שמירה</button></form>`);
+  const f=dlg.querySelector('form');
+  f.onsubmit=async e=>{e.preventDefault();me={name:f.n.value.trim(),phone:f.p.value.trim()};save('me',me);dlg.close();
+    for(const a of ads.filter(a=>a.uid===uid))await put({...a,...me}).catch(fail)};
+}
+dlg.oncancel=e=>{if(!me)e.preventDefault()};
+
+function edit(ad,d=day,s=28){
+  const opts=(list,sel)=>list.map(([v,t])=>`<option value="${v}" ${v==sel?'selected':''}>${t}</option>`).join('');
+  const times=(a,b,sel)=>opts(Array.from({length:b-a+1},(_,i)=>[a+i,time(a+i)]),sel);
+  open(`<form><h2>מחפש חברותא</h2><div>${esc(me.name)}</div>
+  <label>נושא <select name="topic">${opts(Object.keys(TOPICS).map(t=>[t,t]),ad?.topic)}</select></label>
+  <div id="multi">${Object.keys(TOPICS).slice(0,4).map(t=>`<label><input type="checkbox" value="${t}" ${ad?.topics.includes(t)?'checked':''}>${t}</label> `).join('')}</div>
+  <textarea name="info" rows="3" maxlength="500" placeholder="לדוגמה: לומד גמרא מתחיל, מחפש אברך ללמוד איתו">${esc(ad?.info)}</textarea>
+  <div id="ranges"></div><button type="button" id="more">הוסף טווח שעות</button>
+  <button class="primary">${ad?'שמירת שינויים':'פרסום מודעה'}</button><button type="button" id="x">ביטול</button></form>`);
+  const f=dlg.querySelector('form'),box=$('#ranges');
+  const row=r=>{const el=document.createElement('div');el.className='range';
+    el.innerHTML=`<select>${opts(DAYS.map((n,i)=>[i,n]),r.d)}</select><select>${times(0,33,r.s)}</select><select>${times(1,34,r.e)}</select><button type="button" aria-label="הסרת טווח">✕</button>`;
+    el.querySelector('button').onclick=()=>{if(box.children.length>1)el.remove()};box.append(el)};
+  (ad?.ranges||[{d,s,e:Math.min(s+2,34)}]).forEach(row);
+  const multi=()=>$('#multi').hidden=f.topic.value!=='מספר נושאים';f.topic.onchange=multi;multi();
+  $('#more').onclick=()=>row({d,s,e:Math.min(s+2,34)});$('#x').onclick=()=>dlg.close();
+  f.onsubmit=async e=>{e.preventDefault();
+    const ranges=[...box.children].map(el=>{const [d,s,e]=[...el.querySelectorAll('select')].map(x=>+x.value);return{d,s,e}});
+    if(ranges.some(r=>r.e<=r.s))return alert('שעת הסיום צריכה להיות אחרי שעת ההתחלה');
+    const topic=f.topic.value,topics=topic==='מספר נושאים'?[...f.querySelectorAll('#multi :checked')].map(c=>c.value):[topic];
+    if(!topics.length)return alert('סמן לפחות נושא אחד');
+    dlg.close();await put({...(ad?{id:ad.id}:{}),uid,...me,topic,topics,info:f.info.value.trim(),ranges}).catch(fail)};
+}
+
+function show(a){
+  const tel=a.phone.replace(/\D/g,'');
+  open(`<form method="dialog"><h2>${esc(a.name)} - ${esc(a.topic)}</h2>${a.topic==='מספר נושאים'?`<div>${esc(a.topics.join(', '))}</div>`:''}
+  <p style="white-space:pre-wrap;margin:0">${esc(a.info)}</p><div>${a.ranges.map(r=>`יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}`).join('<br>')}</div>
+  <div>טלפון: ${esc(a.phone)}</div><div><a class="call" href="tel:${tel}">התקשר</a><a class="call" target="_blank" href="https://wa.me/972${tel.slice(1)}">שלח וואטסאפ</a></div>
+  ${a.uid===uid?'<button type="button" id="ed">עריכה</button><button type="button" id="del">מחיקה</button>':''}<button>סגירה</button></form>`);
+  if(a.uid===uid){$('#ed').onclick=()=>edit(a);
+    $('#del').onclick=()=>{if(confirm('למחוק את המודעה?')){dlg.close();remove(a.id).catch(fail)}}}
+}
+
+$('#board').onclick=e=>{const ad=e.target.closest('.ad'),g=e.target.closest('.grid');
+  if(ad)show(ads.find(a=>a.id===ad.dataset.id));
+  else if(g&&me)edit(null,+g.dataset.d,Math.min(33,Math.floor((e.clientY-g.getBoundingClientRect().top)/28)))};
+$('#add').onclick=()=>me?edit():profile();
+$('#settings').onclick=()=>{if(confirm('לאפס את השם והטלפון ולהירשם מחדש?')){localStorage.removeItem('me');me=null;profile()}};
+$('#prev').onclick=()=>{day=(day+6)%7;draw()};$('#next').onclick=()=>{day=(day+1)%7;draw()};
+for(const [t,c] of Object.entries(TOPICS).slice(0,4)){
+  const l=document.createElement('label');l.style.setProperty('--c',c);l.innerHTML=`<input type="checkbox" checked> ${t}`;
+  l.firstChild.onchange=e=>{e.target.checked?off.delete(t):off.add(t);draw()};$('#filters').append(l)}
+start();
+</script></body></html>
