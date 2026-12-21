@@ -48,8 +48,11 @@ dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:90dvh;border-radius:
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .grid::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--line)}
 #settings{background:transparent;color:#fff;border-color:#ffffff99}#settings:hover{background:#ffffff22}
+select.d{width:176px;min-height:42px;text-align:center;font-weight:600;cursor:pointer}
+#menu{position:fixed;z-index:20;display:grid;min-width:120px;padding:4px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #0003}#menu button{border:0;border-radius:8px;text-align:start;padding:8px 14px}#menu button:hover{background:var(--bg)}#mdel{color:#b3261e}
+#boards{font-weight:600;max-width:190px}.row{display:flex;gap:4px}.row input{flex:1;min-width:0}.row button{padding:6px 10px}
 </style></head><body>
-<header><h1>לוח חברותות <small style="font:12px Assistant,sans-serif">גרסה 6</small></h1><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
+<header><h1>לוח חברותות <small style="font:12px Assistant,sans-serif">גרסה 10</small></h1><select id="boards" aria-label="בחירת ישיבה"></select><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
 <div id="demo" hidden style="padding:6px 12px;background:#ffe9a8">מצב הדגמה: המודעות נשמרות רק במכשיר הזה. לשיתוף בין משתמשים צריך לחבר את Firebase (ראה README).</div>
 <div id="filters"></div>
 <nav id="dayNav" aria-label="בחירת יום"></nav>
@@ -73,20 +76,40 @@ const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 let me=load('me',null), ads=[], uid='local', db=null, day=new Date().getDay();
 const off=new Set();
 
+const DEFAULT='meir', TTL=14*864e5;
+let boards=load('boards',[]), board=load('board',DEFAULT), isAdmin=false;
+const boardOf=a=>a.board||DEFAULT, expired=a=>a.created&&Date.now()-a.created>TTL;
+const boardList=()=>[{id:DEFAULT,name:'מכון מאיר',...boards.find(b=>b.id===DEFAULT)},...boards.filter(b=>b.id!==DEFAULT).sort((a,b)=>a.name.localeCompare(b.name,'he'))];
+const isMaster=()=>me?.name.trim().replace(/\s+/g,' ')==='איתי וייס'&&me.phone.replace(/\D/g,'')==='0508446897';
+function drawBoards(){if(!boardList().some(b=>b.id===board))board=DEFAULT;
+  $('#boards').innerHTML=boardList().map(b=>`<option value="${esc(b.id)}" ${b.id===board?'selected':''}>${esc(b.name)}</option>`).join('')+'<option value="+">➕ הוספת ישיבה</option>'}
+async function saveBoard(id,name){
+  if(db){const c=firebase.firestore().collection('boards'),ref=id?c.doc(id):c.doc();ref.set({name}).catch(fail);return ref.id}
+  id=id||'b'+Date.now();boards=[...boards.filter(b=>b.id!==id),{id,name}];save('boards',boards);return id}
+$('#boards').onchange=async e=>{
+  if(e.target.value==='+'){const name=prompt('שם הישיבה:')?.trim().slice(0,40);
+    if(name){const old=boardList().find(b=>b.name===name);board=old?old.id:await saveBoard(null,name)}}
+  else board=e.target.value;
+  save('board',board);drawBoards();draw()};
+
 async function start(){
   if(window.FIREBASE_CONFIG?.apiKey){
     try{
       firebase.initializeApp(FIREBASE_CONFIG);
       uid=(await firebase.auth().signInAnonymously()).user.uid;
       db=firebase.firestore().collection('ads');
-      db.onSnapshot(s=>{ads=s.docs.map(d=>({...d.data(),id:d.id}));draw()},fail);
+      db.onSnapshot(s=>{ads=s.docs.map(d=>({...d.data(),id:d.id}));
+        ads.filter(expired).forEach(a=>db.doc(a.id).delete().catch(()=>{}));draw()},fail);
+      firebase.firestore().collection('boards').onSnapshot(s=>{boards=s.docs.map(d=>({...d.data(),id:d.id}));drawBoards();draw()},fail);
+      firebase.firestore().collection('admins').doc(uid).get().then(d=>isAdmin=d.exists).catch(()=>{});
     }catch(e){fail(e)}
-  }else{$('#demo').hidden=false;ads=load('ads',[])}
-  draw(); if(!me)profile();
+  }else{$('#demo').hidden=false;ads=load('ads',[]).filter(a=>!expired(a));save('ads',ads)}
+  drawBoards(); draw(); if(!load('seen',false))intro(); else if(!me)profile();
 }
 function fail(e){alert('אין חיבור לשרת. בדוק את האינטרנט ואת הגדרות Firebase.\n'+e.message)}
 async function put(ad){
   const {id,...data}=ad;
+  data.board??=id?DEFAULT:board; data.created??=Date.now(); ad={...data,id};
   if(db){await (id?db.doc(id):db.doc()).set(data)}
   else{ads=id?ads.map(a=>a.id===id?ad:a):[...ads,{...ad,id:String(Date.now())}];save('ads',ads);draw()}
 }
@@ -98,7 +121,7 @@ function open(html){dlg.innerHTML=html;if(!dlg.open)dlg.showModal()}
 function draw(){
   let h='<div class="hours">';for(let i=0;i<34;i++)h+=`<div>${i%2?'':time(i)}</div>`;h+='</div>';
   DAYS.forEach((name,d)=>{
-    const items=ads.flatMap(a=>a.ranges.filter(r=>r.d===d&&win(a,r).topics.some(t=>!off.has(t))).map(r=>({a,...r,...win(a,r),i:a.ranges.indexOf(r)}))).sort((x,y)=>x.s-y.s);
+    const items=ads.filter(a=>boardOf(a)===board&&!expired(a)).flatMap(a=>a.ranges.filter(r=>r.d===d&&win(a,r).topics.some(t=>!off.has(t))).map(r=>({a,...r,...win(a,r),i:a.ranges.indexOf(r)}))).sort((x,y)=>x.s-y.s);
     // חלוקת מודעות חופפות לעמודות
     let group=[],ends=[],end=0;const flush=()=>{group.forEach(x=>x.n=ends.length);group=[];ends=[]};
     items.forEach(x=>{if(x.s>=end)flush();let l=ends.findIndex(e=>e<=x.s);if(l<0)l=ends.length;ends[l]=x.e;x.l=l;group.push(x);end=Math.max(end,x.e)});flush();
@@ -132,7 +155,7 @@ function edit(ad,d=day,s=28){
   let n=0;const row=r=>{const uidN=++n;const el=document.createElement('fieldset');
     el.innerHTML=`<div class="multi">נושא: ${Object.keys(TOPICS).slice(0,4).map(t=>`<label><input type="checkbox" value="${t}" ${r.topics?.includes(t)?'checked':''}>${t}</label> `).join('')}</div>
     <textarea rows="2" maxlength="500" placeholder="לדוגמה: לומד גמרא מתחיל, מחפש אברך ללמוד איתו">${esc(r.info)}</textarea>
-    <div class="multi">יום: ${DAYS.map((n,k)=>`<label><input type="radio" class="d" name="day${uidN}" value="${k}" ${k===r.d?'checked':''}>${n}</label>`).join('')}</div>
+    <label class="time">יום <select class="d">${opts(DAYS.map((n,k)=>[k,n]),r.d)}</select></label>
     ${stepper('s','משעה',r.s)}${stepper('e','עד שעה',r.e)}<button type="button" class="del">הסרת החלון</button>`;
     const q=c=>el.querySelector(c);
     const set=(inp,m)=>{const old=parse(inp.dataset.ok);inp.value=inp.dataset.ok=hm(m);
@@ -150,9 +173,9 @@ function edit(ad,d=day,s=28){
       if(a===null||b===null||b<=a)return alert('בדוק את השעות: בין 06:00 ל-23:00, והסיום אחרי ההתחלה');
       const topics=[...el.querySelectorAll('.multi [type=checkbox]:checked')].map(c=>c.value),topic=topics.length>1?'מספר נושאים':topics[0];
       if(!topics.length)return alert('סמן לפחות נושא אחד');
-      ranges.push({d:+q('.d:checked').value,s:(a-360)/30,e:(b-360)/30,topic,topics,info:q('textarea').value.trim()})}
+      ranges.push({d:+q('.d').value,s:(a-360)/30,e:(b-360)/30,topic,topics,info:q('textarea').value.trim()})}
     const {topic,topics,info}=ranges[0];
-    dlg.close();await put({...(ad?{id:ad.id}:{}),uid,...me,topic,topics,info,ranges}).catch(fail)};
+    dlg.close();await put({...ad,uid,...me,topic,topics,info,ranges}).catch(fail)};
 }
 
 function show(a,i){
@@ -161,7 +184,7 @@ function show(a,i){
   const list=a.ranges.map(r=>{const w=win(a,r);return `<div><b>${esc(w.topic==='מספר נושאים'?w.topics.join(', '):w.topic)}</b><br>יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}<div style="white-space:pre-wrap">${esc(w.info)}</div></div>`}).join('');
   open(`<form method="dialog"><h2>${esc(a.name)}</h2>${list}
   <div>טלפון: ${esc(a.phone)}</div><div><a class="call" href="tel:${tel}">התקשר</a><a class="call" target="_blank" href="https://wa.me/972${tel.slice(1)}">שלח וואטסאפ</a></div>
-  ${a.uid===uid?`<button type="button" id="ed">עריכה</button><button type="button" id="del">מחיקת החלון של יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}</button>`:''}<button>סגירה</button></form>`);
+  ${a.uid===uid?`<button type="button" id="ed">עריכה</button><button type="button" id="del">מחיקה</button>`:''}<button>סגירה</button></form>`);
   if(a.uid===uid){$('#ed').onclick=()=>edit(a);
     $('#del').onclick=()=>delWindow(a,i)}
 }
@@ -174,8 +197,14 @@ function delWindow(a,i){
 // קליק ימני (או לחיצה ארוכה באנדרואיד) על מודעה שלי
 $('#board').oncontextmenu=e=>{const el=e.target.closest('.ad.mine');if(!el)return;e.preventDefault();drag=null;
   const a=ads.find(a=>a.id===el.dataset.id),i=+el.dataset.i,r=a.ranges[i];
-  open(`<form method="dialog"><b>יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}</b><button type="button" id="del">מחיקה</button><button type="button" id="ed">עריכה</button><button>ביטול</button></form>`);
-  $('#del').onclick=()=>delWindow(a,i);$('#ed').onclick=()=>edit(a)};
+  closeMenu();const m=document.createElement('div');m.id='menu';
+  m.innerHTML='<button id="med">עריכה</button><button id="mdel">מחיקה</button>';document.body.append(m);
+  m.style.left=Math.max(8,Math.min(e.clientX,innerWidth-m.offsetWidth-8))+'px';
+  m.style.top=Math.max(8,Math.min(e.clientY,innerHeight-m.offsetHeight-8))+'px';
+  $('#med').onclick=()=>{closeMenu();edit(a)};$('#mdel').onclick=()=>{closeMenu();delWindow(a,i)}};
+function closeMenu(){$('#menu')?.remove()}
+addEventListener('pointerdown',e=>{if(!e.target.closest('#menu'))closeMenu()});
+addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});addEventListener('scroll',closeMenu,true);
 
 // גרירת מודעה שלי: למעלה/למטה ברבעי שעה, לצדדים בין ימים
 let drag=null,dragged=false;
@@ -201,7 +230,29 @@ $('#board').onclick=e=>{if(dragged)return;const ad=e.target.closest('.ad'),g=e.t
   if(ad)show(ads.find(a=>a.id===ad.dataset.id),+ad.dataset.i);
   else if(g&&me)edit(null,+g.dataset.d,Math.min(33,Math.floor((e.clientY-g.getBoundingClientRect().top)/28)))};
 $('#add').onclick=()=>me?edit():profile();
-$('#settings').onclick=()=>{if(confirm('לאפס את השם והטלפון ולהירשם מחדש?')){localStorage.removeItem('me');me=null;profile()}};
+function intro(){
+  open(`<form><h2>ברוכים הבאים ללוח החברותות</h2>
+  <p style="margin:0">כאן מפרסמים ומוצאים חברותא. לוחצים על שעה פנויה כדי לפרסם, ועל מודעה כדי ליצור קשר.</p>
+  <p style="margin:0">לכל ישיבה לוח נפרד, ובוחרים אותו ברשימה למעלה.</p>
+  <p style="margin:0">כדי למנוע עומס, מודעה נמחקת אוטומטית שבועיים אחרי שפורסמה. עדיין מחפשים? פשוט מפרסמים שוב.</p>
+  <button class="primary">הבנתי</button></form>`);
+  dlg.querySelector('form').onsubmit=e=>{e.preventDefault();save('seen',true);dlg.close();if(!me)profile()};
+}
+function settings(){
+  const master=isMaster(),can=master&&(isAdmin||!db);
+  open(`<form method="dialog"><h2>הגדרות</h2><button type="button" id="reset">איפוס שם וטלפון</button><button type="button" id="about">הסבר על האפליקציה</button>
+  ${can?'<b>ניהול ישיבות</b>'+boardList().map(b=>`<div class="row" data-id="${esc(b.id)}"><input value="${esc(b.name)}" maxlength="40"><button type="button" class="ren">שינוי שם</button>${b.id===DEFAULT?'':'<button type="button" class="rm">מחיקה</button>'}</div>`).join(''):''}
+  ${master&&!can?`<small>להפעלת ניהול הישיבות: ב-Firestore צור אוסף בשם admins, ובו מסמך שה-Document ID שלו הוא:</small><input readonly dir="ltr" value="${esc(uid)}"><small>אחר כך רענן את הדף.</small>`:''}
+  <button>סגירה</button></form>`);
+  $('#reset').onclick=()=>{localStorage.removeItem('me');me=null;profile()};$('#about').onclick=intro;
+  dlg.querySelectorAll('.row').forEach(row=>{const id=row.dataset.id;
+    row.querySelector('.ren').onclick=async()=>{const name=row.querySelector('input').value.trim();if(!name)return;await saveBoard(id,name);drawBoards();dlg.close()};
+    const rm=row.querySelector('.rm');if(rm)rm.onclick=async()=>{if(!confirm('למחוק את הישיבה וכל המודעות שבה?'))return;dlg.close();
+      try{for(const a of ads.filter(a=>a.board===id))await remove(a.id);
+        if(db)await firebase.firestore().collection('boards').doc(id).delete();else{boards=boards.filter(b=>b.id!==id);save('boards',boards)}
+        drawBoards();draw()}catch(e){fail(e)}}});
+}
+$('#settings').onclick=()=>me?settings():profile();
 $('#dayNav').onclick=e=>{const b=e.target.closest('button');if(b){day=+b.dataset.day;draw()}};
 // החלקה באצבע בין ימים
 let swipe=null;
