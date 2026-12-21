@@ -15,16 +15,43 @@ button{cursor:pointer}.primary{background:var(--ink);color:#fff}
 .day{flex:1;border-inline-start:1px solid var(--line);min-width:0}.day h2{height:32px;font-size:17px;text-align:center}
 .grid{position:relative;height:952px;cursor:pointer;background:repeating-linear-gradient(transparent 0 27px,#e8ecf2 27px 28px,transparent 28px 55px,var(--line) 55px 56px)}
 .ad{position:absolute;overflow:hidden;border:1px solid #fff;border-radius:4px;background:var(--c);color:#fff;padding:2px 4px;font-size:12px;line-height:1.25;text-align:start}
+#board .mine{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#board .drag{opacity:.85;z-index:5;cursor:grabbing}#board .grid,#board .day{overflow:visible}
 #dayNav{display:none;justify-content:space-between}
 @media(max-width:700px){#dayNav{display:flex}.day{display:none}.day.on{display:block}}
 dialog{width:min(94vw,420px);border:0;border-radius:10px;padding:18px;color:var(--ink)}dialog::backdrop{background:#0007}
-dialog form{display:grid;gap:10px}.range{display:flex;gap:4px}.range select{padding:6px 2px;flex:1}
+dialog form{display:grid;gap:10px}#wins{display:grid;gap:10px}fieldset{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;min-width:0}textarea{width:100%}.time{display:flex;justify-content:space-between;align-items:center}.time span{display:flex;gap:4px}.time button{width:44px;height:42px;font-size:22px}.time input{width:80px;text-align:center}
 a.call{display:inline-block;margin-inline-end:12px;font-weight:600;color:var(--ink)}
+
+:root{--bg:#eef1f8;--line:#dde2ee;--gold:#f2b63c}
+header{background:var(--ink);color:#fff;padding:14px 16px;border-radius:0 0 22px 22px}header h1{font-size:26px}
+button{border-radius:999px;transition:filter .15s,transform .1s}button:hover{filter:brightness(.96)}button:active{transform:scale(.96)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#add{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:600}
+#filters{justify-content:center;padding:12px}
+#filters label,.multi label{display:inline-block;border:2px solid var(--c,var(--ink));border-radius:999px;padding:5px 14px;margin:2px;cursor:pointer;background:#fff;font-weight:600}
+#filters label:has(:checked),.multi label:has(:checked){background:var(--c,var(--ink));color:#fff}
+#filters input,.multi input{position:absolute;opacity:0;width:1px}label:has(:focus-visible){outline:3px solid var(--gold)}
+#board{border-radius:16px;box-shadow:0 8px 30px #233a5e1a}
+.day h2{position:sticky;top:0;z-index:4;background:#fff}.day.today h2{background:#fdf0d0;border-radius:8px}
+.grid:hover{background-color:#fbfcff}.ad{border-radius:10px;box-shadow:0 3px 8px #0002;border:2px solid #fff;padding:4px 7px}
+input,select,textarea{border-radius:10px}
+dialog{border-radius:22px;padding:22px;box-shadow:0 20px 60px #0004}dialog[open]{animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(30px);opacity:0}}
+dialog button{min-height:44px}fieldset{background:#f7f8fc}a.call{background:var(--ink);color:#fff;text-decoration:none;border-radius:999px;padding:10px 20px}
+#del{color:#b3261e;border-color:#f0c4c0}
+#dayNav{gap:4px;flex-wrap:nowrap;position:sticky;top:0;z-index:6;background:var(--bg)}
+#dayNav button{flex:1;padding:8px 0;font-weight:600}#dayNav button.sel{background:var(--ink);color:#fff}
+@media(max-width:700px){#add{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));inset-inline-end:16px;z-index:8;padding:14px 22px;box-shadow:0 6px 18px #0005}
+#board{margin-bottom:90px}.day h2{display:none}
+dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:90dvh;border-radius:22px 22px 0 0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.grid::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--line)}
 </style></head><body>
-<header><h1>לוח חברותות</h1><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
+<header><h1>לוח חברותות <small style="font:12px Assistant,sans-serif">גרסה 4</small></h1><button class="primary" id="add">פרסום מודעה</button><button id="settings">הגדרות</button></header>
 <div id="demo" hidden style="padding:6px 12px;background:#ffe9a8">מצב הדגמה: המודעות נשמרות רק במכשיר הזה. לשיתוף בין משתמשים צריך לחבר את Firebase (ראה README).</div>
 <div id="filters"></div>
-<div id="dayNav"><button id="prev">יום קודם</button><h2 id="dayName"></h2><button id="next">יום הבא</button></div>
+<nav id="dayNav" aria-label="בחירת יום"></nav>
 <main id="board"></main>
 <dialog id="dlg"></dialog>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -36,7 +63,10 @@ const DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שיש
 const TOPICS={'גמרא':'#1f5f99','אמונה':'#7a3e8e','חסידות':'#a4471f','אחר':'#4d6b57','מספר נושאים':'#5a6275'};
 const $=s=>document.querySelector(s), dlg=$('#dlg');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const time=i=>String(6+(i>>1)).padStart(2,'0')+':'+(i%2?'30':'00');
+const hm=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const time=i=>hm(360+Math.round(i*30)); // i = חצאי שעות מ-6:00
+const parse=v=>{const x=v.trim().match(/^(\d{1,2})[:.]?(\d{2})?$/);if(!x||x[2]>59)return null;const m=+x[1]*60+ +(x[2]||0);return m>=360&&m<=1380?m:null};
+const win=(a,r)=>({topic:r.topic??a.topic,topics:r.topics??a.topics,info:r.info??a.info});
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 let me=load('me',null), ads=[], uid='local', db=null, day=new Date().getDay();
@@ -67,14 +97,14 @@ function open(html){dlg.innerHTML=html;if(!dlg.open)dlg.showModal()}
 function draw(){
   let h='<div class="hours">';for(let i=0;i<34;i++)h+=`<div>${i%2?'':time(i)}</div>`;h+='</div>';
   DAYS.forEach((name,d)=>{
-    const items=ads.flatMap(a=>(a.topics.some(t=>!off.has(t))?a.ranges:[]).filter(r=>r.d===d).map(r=>({a,...r}))).sort((x,y)=>x.s-y.s);
+    const items=ads.flatMap(a=>a.ranges.filter(r=>r.d===d&&win(a,r).topics.some(t=>!off.has(t))).map(r=>({a,...r,...win(a,r),i:a.ranges.indexOf(r)}))).sort((x,y)=>x.s-y.s);
     // חלוקת מודעות חופפות לעמודות
     let group=[],ends=[],end=0;const flush=()=>{group.forEach(x=>x.n=ends.length);group=[];ends=[]};
     items.forEach(x=>{if(x.s>=end)flush();let l=ends.findIndex(e=>e<=x.s);if(l<0)l=ends.length;ends[l]=x.e;x.l=l;group.push(x);end=Math.max(end,x.e)});flush();
-    h+=`<section class="day ${d===day?'on':''}"><h2>${name}</h2><div class="grid" data-d="${d}">`+items.map(x=>
-      `<button class="ad" data-id="${esc(x.a.id)}" style="--c:${TOPICS[x.a.topic]};top:${x.s*28}px;height:${(x.e-x.s)*28}px;right:${x.l*88/x.n}%;width:${88/x.n}%"><b>${esc(x.a.topic)}</b><br>${esc(x.a.name)}</button>`).join('')+'</div></section>';
+    h+=`<section class="day ${d===day?'on':''} ${d===new Date().getDay()?'today':''}"><h2>${name}</h2><div class="grid" data-d="${d}">`+items.map(x=>
+      `<button class="ad ${x.a.uid===uid?'mine':''}" data-i="${x.i}" data-id="${esc(x.a.id)}" style="--c:${TOPICS[x.topic]};top:${x.s*28}px;height:${(x.e-x.s)*28}px;right:${x.l*88/x.n}%;width:${88/x.n}%"><b>${esc(x.topic)}</b><br>${esc(x.a.name)}</button>`).join('')+'</div></section>';
   });
-  $('#board').innerHTML=h;$('#dayName').textContent='יום '+DAYS[day];
+  $('#board').innerHTML=h;$('#dayNav').innerHTML=DAYS.map((n,d)=>`<button data-day="${d}" class="${d===day?'sel':''}" aria-label="יום ${n}">${d<6?'אבגדהו'[d]+'׳':'ש׳'}</button>`).join('');
 }
 
 function profile(){
@@ -86,47 +116,89 @@ function profile(){
     for(const a of ads.filter(a=>a.uid===uid))await put({...a,...me}).catch(fail)};
 }
 dlg.oncancel=e=>{if(!me)e.preventDefault()};
+// לחיצה מחוץ לחלון הפרטים סוגרת אותו
+const outside=e=>{const b=dlg.getBoundingClientRect();return e.target===dlg&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)};
+let downOutside=false;dlg.onpointerdown=e=>downOutside=outside(e);
+dlg.onclick=e=>{if(downOutside&&outside(e)&&dlg.querySelector('form[method=dialog]'))dlg.close()};
 
 function edit(ad,d=day,s=28){
   const opts=(list,sel)=>list.map(([v,t])=>`<option value="${v}" ${v==sel?'selected':''}>${t}</option>`).join('');
-  const times=(a,b,sel)=>opts(Array.from({length:b-a+1},(_,i)=>[a+i,time(a+i)]),sel);
-  open(`<form><h2>מחפש חברותא</h2><div>${esc(me.name)}</div>
-  <label>נושא <select name="topic">${opts(Object.keys(TOPICS).map(t=>[t,t]),ad?.topic)}</select></label>
-  <div id="multi">${Object.keys(TOPICS).slice(0,4).map(t=>`<label><input type="checkbox" value="${t}" ${ad?.topics.includes(t)?'checked':''}>${t}</label> `).join('')}</div>
-  <textarea name="info" rows="3" maxlength="500" placeholder="לדוגמה: לומד גמרא מתחיל, מחפש אברך ללמוד איתו">${esc(ad?.info)}</textarea>
-  <div id="ranges"></div><button type="button" id="more">הוסף טווח שעות</button>
+  const stepper=(cls,label,i)=>`<div class="time">${label}<span dir="ltr"><button type="button" data-step="-15" aria-label="רבע שעה פחות">−</button><input class="${cls}" value="${time(i)}" inputmode="numeric" maxlength="5" aria-label="${label}"><button type="button" data-step="15" aria-label="רבע שעה יותר">+</button></span></div>`;
+  open(`<form><h2>מחפש חברותא</h2><div>${esc(me.name)}</div><div id="wins"></div>
+  <button type="button" id="more">הוסף חלון זמן</button>
   <button class="primary">${ad?'שמירת שינויים':'פרסום מודעה'}</button><button type="button" id="x">ביטול</button></form>`);
-  const f=dlg.querySelector('form'),box=$('#ranges');
-  const row=r=>{const el=document.createElement('div');el.className='range';
-    el.innerHTML=`<select>${opts(DAYS.map((n,i)=>[i,n]),r.d)}</select><select>${times(0,33,r.s)}</select><select>${times(1,34,r.e)}</select><button type="button" aria-label="הסרת טווח">✕</button>`;
-    el.querySelector('button').onclick=()=>{if(box.children.length>1)el.remove()};box.append(el)};
-  (ad?.ranges||[{d,s,e:Math.min(s+2,34)}]).forEach(row);
-  const multi=()=>$('#multi').hidden=f.topic.value!=='מספר נושאים';f.topic.onchange=multi;multi();
-  $('#more').onclick=()=>row({d,s,e:Math.min(s+2,34)});$('#x').onclick=()=>dlg.close();
-  f.onsubmit=async e=>{e.preventDefault();
-    const ranges=[...box.children].map(el=>{const [d,s,e]=[...el.querySelectorAll('select')].map(x=>+x.value);return{d,s,e}});
-    if(ranges.some(r=>r.e<=r.s))return alert('שעת הסיום צריכה להיות אחרי שעת ההתחלה');
-    const topic=f.topic.value,topics=topic==='מספר נושאים'?[...f.querySelectorAll('#multi :checked')].map(c=>c.value):[topic];
-    if(!topics.length)return alert('סמן לפחות נושא אחד');
-    dlg.close();await put({...(ad?{id:ad.id}:{}),uid,...me,topic,topics,info:f.info.value.trim(),ranges}).catch(fail)};
+  const f=dlg.querySelector('form'),box=$('#wins');
+  const row=r=>{const el=document.createElement('fieldset');
+    el.innerHTML=`<div class="multi">נושא: ${Object.keys(TOPICS).slice(0,4).map(t=>`<label><input type="checkbox" value="${t}" ${r.topics?.includes(t)?'checked':''}>${t}</label> `).join('')}</div>
+    <textarea rows="2" maxlength="500" placeholder="לדוגמה: לומד גמרא מתחיל, מחפש אברך ללמוד איתו">${esc(r.info)}</textarea>
+    <label>יום <select class="d">${opts(DAYS.map((n,i)=>[i,n]),r.d)}</select></label>
+    ${stepper('s','משעה',r.s)}${stepper('e','עד שעה',r.e)}<button type="button" class="del">הסרת החלון</button>`;
+    const q=c=>el.querySelector(c);
+    const set=(inp,m)=>{inp.value=inp.dataset.ok=hm(m);const a=parse(q('.s').value),b=parse(q('.e').value);
+      if(inp===q('.s')&&b<=a){q('.e').value=q('.e').dataset.ok=hm(Math.min(a+60,1380))}};
+    el.querySelectorAll('.time input').forEach(inp=>{inp.dataset.ok=inp.value;inp.onfocus=()=>inp.select();
+      inp.onchange=()=>set(inp,parse(inp.value)??parse(inp.dataset.ok))});
+    el.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{const inp=b.parentNode.querySelector('input'),step=+b.dataset.step;
+      const m=parse(inp.value)??parse(inp.dataset.ok),n=step>0?Math.floor(m/15)*15+15:Math.ceil(m/15)*15-15;set(inp,Math.max(360,Math.min(1380,n)))});
+    q('.del').onclick=()=>{if(box.children.length>1)el.remove()};box.append(el)};
+  const blank=()=>({d,s,e:Math.min(s+2,34),topics:[],info:''});
+  (ad?ad.ranges.map(r=>({...r,...win(ad,r)})):[blank()]).forEach(row);
+  $('#more').onclick=()=>row(blank());$('#x').onclick=()=>dlg.close();
+  f.onsubmit=async e=>{e.preventDefault();const ranges=[];
+    for(const el of box.children){const q=c=>el.querySelector(c),a=parse(q('.s').value),b=parse(q('.e').value);
+      if(a===null||b===null||b<=a)return alert('בדוק את השעות: בין 06:00 ל-23:00, והסיום אחרי ההתחלה');
+      const topics=[...el.querySelectorAll('.multi :checked')].map(c=>c.value),topic=topics.length>1?'מספר נושאים':topics[0];
+      if(!topics.length)return alert('סמן לפחות נושא אחד');
+      ranges.push({d:+q('.d').value,s:(a-360)/30,e:(b-360)/30,topic,topics,info:q('textarea').value.trim()})}
+    const {topic,topics,info}=ranges[0];
+    dlg.close();await put({...(ad?{id:ad.id}:{}),uid,...me,topic,topics,info,ranges}).catch(fail)};
 }
 
-function show(a){
+function show(a,i){
+  const r=a.ranges[i];
   const tel=a.phone.replace(/\D/g,'');
-  open(`<form method="dialog"><h2>${esc(a.name)} - ${esc(a.topic)}</h2>${a.topic==='מספר נושאים'?`<div>${esc(a.topics.join(', '))}</div>`:''}
-  <p style="white-space:pre-wrap;margin:0">${esc(a.info)}</p><div>${a.ranges.map(r=>`יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}`).join('<br>')}</div>
+  const list=a.ranges.map(r=>{const w=win(a,r);return `<div><b>${esc(w.topic==='מספר נושאים'?w.topics.join(', '):w.topic)}</b><br>יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}<div style="white-space:pre-wrap">${esc(w.info)}</div></div>`}).join('');
+  open(`<form method="dialog"><h2>${esc(a.name)}</h2>${list}
   <div>טלפון: ${esc(a.phone)}</div><div><a class="call" href="tel:${tel}">התקשר</a><a class="call" target="_blank" href="https://wa.me/972${tel.slice(1)}">שלח וואטסאפ</a></div>
-  ${a.uid===uid?'<button type="button" id="ed">עריכה</button><button type="button" id="del">מחיקה</button>':''}<button>סגירה</button></form>`);
+  ${a.uid===uid?'<button type="button" id="ed">עריכה</button><button type="button" id="del">מחיקת החלון של יום ${DAYS[r.d]}, ${time(r.s)} עד ${time(r.e)}</button>':''}<button>סגירה</button></form>`);
   if(a.uid===uid){$('#ed').onclick=()=>edit(a);
-    $('#del').onclick=()=>{if(confirm('למחוק את המודעה?')){dlg.close();remove(a.id).catch(fail)}}}
+    $('#del').onclick=()=>{if(!confirm('למחוק רק את החלון הזה?'))return;dlg.close();
+      const ranges=a.ranges.filter((w,k)=>k!==i).map(w=>({...w,...win(a,w)}));
+      if(!ranges.length)return remove(a.id).catch(fail);
+      const {topic,topics,info}=ranges[0];put({...a,topic,topics,info,ranges}).catch(fail)}}
 }
 
-$('#board').onclick=e=>{const ad=e.target.closest('.ad'),g=e.target.closest('.grid');
-  if(ad)show(ads.find(a=>a.id===ad.dataset.id));
+// גרירת מודעה שלי: למעלה/למטה ברבעי שעה, לצדדים בין ימים
+let drag=null,dragged=false;
+$('#board').onpointerdown=e=>{const el=e.target.closest('.ad.mine');if(!el||e.button)return;
+  const a=ads.find(a=>a.id===el.dataset.id),i=+el.dataset.i;
+  drag={el,a,i,r:a.ranges[i],x:e.clientX,y:e.clientY,label:el.innerHTML,moved:false}};
+function target(e){const {r}=drag,len=r.e-r.s,dx=e.clientX-drag.x;
+  const s=Math.max(0,Math.min(34-len,Math.round((r.s+(e.clientY-drag.y)/28)*2)/2));
+  const cols=[...document.querySelectorAll('.day')];let d=r.d;
+  if(cols.filter(c=>c.offsetParent).length>1){const k=cols.findIndex(c=>{const b=c.getBoundingClientRect();return e.clientX>=b.left&&e.clientX<=b.right});if(k>=0)d=k}
+  else if(Math.abs(dx)>80)d=(r.d+(dx<0?1:6))%7; // בטלפון: משיכה הצידה מעבירה יום
+  return{d,s,e:s+len}}
+addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.moved&&Math.hypot(dx,dy)<6)return;drag.moved=true;const t=target(e);
+  drag.el.classList.add('drag');drag.el.style.transform=`translate(${dx}px,${(t.s-drag.r.s)*28}px)`;
+  drag.el.textContent=`יום ${DAYS[t.d]} ${time(t.s)} עד ${time(t.e)}`});
+addEventListener('pointerup',e=>{if(!drag)return;const {a,i,r,moved}=drag,t=moved&&target(e);drag=null;if(!moved)return;
+  dragged=true;setTimeout(()=>dragged=false);day=t.d===r.d?day:t.d;
+  const ranges=a.ranges.map((w,k)=>k===i?{...w,...t}:w);put({...a,ranges}).catch(fail);draw()});
+addEventListener('pointercancel',()=>{drag=null;draw()});
+
+$('#board').onclick=e=>{if(dragged)return;const ad=e.target.closest('.ad'),g=e.target.closest('.grid');
+  if(ad)show(ads.find(a=>a.id===ad.dataset.id),+ad.dataset.i);
   else if(g&&me)edit(null,+g.dataset.d,Math.min(33,Math.floor((e.clientY-g.getBoundingClientRect().top)/28)))};
 $('#add').onclick=()=>me?edit():profile();
 $('#settings').onclick=()=>{if(confirm('לאפס את השם והטלפון ולהירשם מחדש?')){localStorage.removeItem('me');me=null;profile()}};
-$('#prev').onclick=()=>{day=(day+6)%7;draw()};$('#next').onclick=()=>{day=(day+1)%7;draw()};
+$('#dayNav').onclick=e=>{const b=e.target.closest('button');if(b){day=+b.dataset.day;draw()}};
+// החלקה באצבע בין ימים
+let swipe=null;
+$('#board').addEventListener('touchstart',e=>swipe=e.target.closest('.mine')?null:e.touches[0],{passive:true});
+$('#board').addEventListener('touchend',e=>{if(!swipe||innerWidth>700)return;const t=e.changedTouches[0],dx=t.clientX-swipe.clientX;
+  if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(t.clientY-swipe.clientY)){day=(day+(dx>0?1:6))%7;draw()}},{passive:true});
 for(const [t,c] of Object.entries(TOPICS).slice(0,4)){
   const l=document.createElement('label');l.style.setProperty('--c',c);l.innerHTML=`<input type="checkbox" checked> ${t}`;
   l.firstChild.onchange=e=>{e.target.checked?off.delete(t):off.add(t);draw()};$('#filters').append(l)}
